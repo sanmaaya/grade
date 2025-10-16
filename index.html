@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPA Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gradient-to-br from-indigo-100 via-purple-100 to-pink-100 min-h-screen py-10 px-5">
+  <div class="container mx-auto">
+    <h1 class="text-center text-4xl font-bold mb-6 text-purple-700">📘 GPA & Academic Performance Tracker</h1>
+
+    <!-- Term Selector -->
+    <div class="mb-4">
+      <label class="form-label fw-bold">Select Term</label>
+      <select id="termSelector" class="form-select" onchange="loadCourses()">
+        <option value="">-- Select Term --</option>
+      </select>
+    </div>
+
+    <!-- Add Term -->
+    <div class="input-group mb-4">
+      <input type="text" id="newTermId" class="form-control" placeholder="Enter new Term ID (e.g., 123253)">
+      <button class="btn btn-primary" onclick="addTerm()">Add Term</button>
+    </div>
+
+    <!-- Add Course -->
+    <div class="card mb-4 p-3 shadow">
+      <h5 class="fw-bold mb-2 text-success">📚 Add New Course</h5>
+      <input class="form-control mb-2" type="text" id="courseName" placeholder="Course Name (e.g., CSE101)">
+      <input class="form-control mb-2" type="number" id="courseCredit" placeholder="Credit" step="0.5" min="1">
+      <button class="btn btn-outline-success" onclick="addCourse()">Add Course</button>
+    </div>
+
+    <!-- Course Entry Section -->
+    <div id="courseInputs"></div>
+
+    <!-- Graphs -->
+    <div class="my-5">
+      <h4 class="text-center fw-bold text-indigo-700">📊 Academic Performance Graphs</h4>
+      <canvas id="cgpaTrend" height="100"></canvas>
+      <canvas id="gradePie" height="100" class="mt-5"></canvas>
+    </div>
+  </div>
+
+  <script>
+    let dataStore = JSON.parse(localStorage.getItem("gpaData")) || {};
+
+    const gradeScale = [
+      { grade: "O", min: 90 },
+      { grade: "A+", min: 85 },
+      { grade: "A", min: 75 },
+      { grade: "B+", min: 65 },
+      { grade: "B", min: 55 },
+      { grade: "C", min: 45 },
+      { grade: "D", min: 40 },
+      { grade: "F", min: 0 },
+    ];
+
+    function saveData() {
+      localStorage.setItem("gpaData", JSON.stringify(dataStore));
+      updateCharts();
+    }
+
+    function addTerm() {
+      const termId = document.getElementById("newTermId").value;
+      if (termId && !dataStore[termId]) {
+        dataStore[termId] = [];
+        let option = new Option(termId, termId);
+        document.getElementById("termSelector").add(option);
+        document.getElementById("newTermId").value = "";
+        saveData();
+      }
+    }
+
+    function loadCourses() {
+      const term = document.getElementById("termSelector").value;
+      const wrapper = document.getElementById("courseInputs");
+      wrapper.innerHTML = "";
+      if (!term || !dataStore[term]) return;
+
+      dataStore[term].forEach((course, index) => {
+        wrapper.innerHTML += getCourseForm(term, index, course);
+      });
+    }
+
+    function addCourse() {
+      const term = document.getElementById("termSelector").value;
+      const name = document.getElementById("courseName").value;
+      const credit = parseFloat(document.getElementById("courseCredit").value);
+      if (!term || !name || !credit) return alert("Fill all fields!");
+
+      const newCourse = {
+        name,
+        credit,
+        CA: { marks: 0, total: 100, weight: 50 },
+        mid: { marks: 0, total: 30, weight: 20 },
+        final: { marks: 0, total: 60, weight: 25 },
+        attendance: { marks: 0, total: 5, weight: 5 },
+        grade: null
+      };
+
+      dataStore[term].push(newCourse);
+      document.getElementById("courseName").value = "";
+      document.getElementById("courseCredit").value = "";
+      saveData();
+      loadCourses();
+    }
+
+    function updateCourse(term, index, type, field, value) {
+      dataStore[term][index][type][field] = Number(value);
+      const course = dataStore[term][index];
+      const totalWeighted =
+        (course.CA.marks / course.CA.total) * course.CA.weight +
+        (course.mid.marks / course.mid.total) * course.mid.weight +
+        (course.final.marks / course.final.total) * course.final.weight +
+        (course.attendance.marks / course.attendance.total) * course.attendance.weight;
+
+      const percentage = (totalWeighted / (course.CA.weight + course.mid.weight + course.final.weight + course.attendance.weight)) * 100;
+      const grade = gradeScale.find(g => percentage >= g.min)?.grade || "F";
+      course.grade = grade;
+      document.getElementById(`grade-${term}-${index}`).textContent = grade;
+      saveData();
+    }
+
+    function getCourseForm(term, index, course) {
+      const input = (type, label) => `
+        <div class="col-md-3">
+          <label class="form-label fw-bold">${label}</label>
+          <input class="form-control mb-1" type="number" placeholder="Marks" value="${course[type].marks}"
+            oninput="updateCourse('${term}', ${index}, '${type}', 'marks', this.value)">
+          <input class="form-control mb-1" type="number" placeholder="Total" value="${course[type].total}"
+            oninput="updateCourse('${term}', ${index}, '${type}', 'total', this.value)">
+          <input class="form-control" type="number" placeholder="Weight" value="${course[type].weight}"
+            oninput="updateCourse('${term}', ${index}, '${type}', 'weight', this.value)">
+        </div>`;
+
+      return `
+      <div class="card shadow mb-4 p-3">
+        <h5 class="text-primary">${course.name} (${course.credit} credits) <span class="badge bg-success" id="grade-${term}-${index}">${course.grade || "-"}</span></h5>
+        <div class="row">
+          ${input("CA", "Continuous Assessment")}
+          ${input("attendance", "Attendance")}
+          ${input("mid", "Mid Term")}
+          ${input("final", "Final Exam")}
+        </div>
+      </div>`;
+    }
+
+    function updateCharts() {
+      const terms = Object.keys(dataStore);
+      const tgpAs = [];
+      const gradeCount = { O: 0, "A+": 0, A: 0, "B+": 0, B: 0, C: 0, D: 0, F: 0 };
+
+      terms.forEach(term => {
+        let total = 0, credits = 0;
+        dataStore[term].forEach(c => {
+          if (c.grade) {
+            const gPoint = gradeScale.find(g => g.grade === c.grade)?.min / 10 || 0;
+            total += gPoint * c.credit;
+            credits += c.credit;
+            gradeCount[c.grade] += 1;
+          }
+        });
+        tgpAs.push(credits ? (total / credits).toFixed(2) : 0);
+      });
+
+      new Chart(document.getElementById("cgpaTrend"), {
+        type: "line",
+        data: {
+          labels: terms,
+          datasets: [{
+            label: "TGPA",
+            data: tgpAs,
+            borderColor: "purple",
+            fill: false
+          }]
+        },
+        options: { responsive: true }
+      });
+
+      new Chart(document.getElementById("gradePie"), {
+        type: "pie",
+        data: {
+          labels: Object.keys(gradeCount),
+          datasets: [{
+            data: Object.values(gradeCount),
+            backgroundColor: ["#8e44ad", "#2980b9", "#27ae60", "#f39c12", "#d35400", "#e74c3c", "#34495e", "#95a5a6"]
+          }]
+        },
+        options: { responsive: true }
+      });
+    }
+
+    window.onload = function () {
+      Object.keys(dataStore).forEach(term => {
+        const option = new Option(term, term);
+        document.getElementById("termSelector").add(option);
+      });
+      updateCharts();
+    }
+  </script>
+</body>
+</html>
